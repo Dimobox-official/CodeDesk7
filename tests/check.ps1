@@ -8,9 +8,9 @@ param(
     [Parameter(Mandatory=$true)][string]$Bin,
     [ValidateSet('x64','x86','both')][string]$Arch='both',
     [ValidateSet('ui','browser_mock','api_mock','loop_mock','identity_test','lt',
-                 'srvtest','workspace_mock','gittools_mock','automation')]
+                 'srvtest','workspace_mock','gittools_mock','automation','memory_mock','import_mock','sync_mock')]
     [string[]]$Only=@('ui','browser_mock','api_mock','loop_mock','identity_test','lt',
-                     'srvtest','workspace_mock','gittools_mock','automation'),
+                     'srvtest','workspace_mock','gittools_mock','automation','memory_mock','import_mock','sync_mock'),
     [switch]$NoLoopback,
     [string]$Git,
     [string]$Node

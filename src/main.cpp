@@ -4,7 +4,12 @@
 #include "automation.hpp"
 #include "gittools.hpp"
 #include "conversation.hpp"
+#include "jobs.hpp"
 #include "navigation.hpp"
+#include "sync.hpp"
+#include "exchange.hpp"
+#include "importchat.hpp"
+#include "features.hpp"
 #include "actions.hpp"
 namespace ui {
 LRESULT CALLBACK buttonProc(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR){
@@ -64,6 +69,7 @@ bool controls(){
     SendMessageW(list,LB_SETITEMHEIGHT,0,px(34));
     SetWindowSubclass(editor,editProc,1,0);SetWindowSubclass(feed,editProc,1,0);
     pair<int,const wchar_t*> buttons[]={
+        {Agents,L"Агенты"},{MemoryBtn,L"Память"},{SyncBtn,L"Синхронизация"},
         {Toggle,L"Боковая панель"},{Search,L"Поиск"},{Auto,L"Автоматизации"},{Skills,L"Навыки и плагины"},
         {Settings,L"Настройки"},{Filter,L"Управление чатами"},{Project,L"Выберите проект"},{Terminal,L"Терминал"},
         {Explorer,L"Файлы проекта"},{More,L"Ещё идеи"},{HideCards,L"Скрыть"},{Effort,L"Авто"},{Git,L"Git"},
@@ -84,7 +90,7 @@ bool controls(){
 LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     switch(msg){
     case WM_CREATE:win=w;return controls()?0:-1;
-    case WM_TIMER:if(wp==1&&!quitting){try{automations::tick();scheduled();}catch(...){hint(L"Ошибка расписания");}}return 0;
+    case WM_TIMER:if(wp==1&&!quitting){try{if(!loading&&!timedTask&&due.empty()&&IsWindowEnabled(win))automations::tick(scheduleTarget(),cwd);scheduled();checkExchange();}catch(...){hint(L"Ошибка расписания");}}return 0;
     case CheckSchedule:scheduled();return 0;
     case WM_NCCALCSIZE:return 0;
     case WM_NCACTIVATE:return DefWindowProcW(w,msg,wp,-1);
@@ -138,7 +144,9 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         unique_ptr<json> ev((json*)lp);
         if(!quitting){try{
             auto type=str(*ev,"type");
-            if(type=="scheduled")due.push_back(*ev);
+            if(type=="transferResult")finishExchange(*ev);
+            else if(type=="jobResult")finishJob(*ev);
+            else if(type=="scheduled"){if(due.size()<100)due.push_back(*ev);else addLog("Очередь расписания заполнена.");}
             else if(type=="modified"){loading=false;if(str(*ev,"op")=="archive")newChat();refreshList();update();}
             else if(type=="inventory")review(L"Расширения Codex",wide(str(*ev,"text")),L"Готово",L"Закрыть");
             else incoming(*ev);
@@ -160,7 +168,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             if(worker.joinable())worker.join();
             if(connection)for(int i=0;i<42&&!connection->finished;++i)Sleep(50);
         }
-        clearKey();DestroyWindow(w);return 0;
+        live.reset();clearKey();DestroyWindow(w);return 0;
     case WM_DESTROY:PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(w,msg,wp,lp);
@@ -175,6 +183,7 @@ bool keyboard(const MSG& m){
     if(GetKeyState(VK_CONTROL)&0x8000){
         switch(m.wParam){
         case 'N':if(GetKeyState(VK_SHIFT)&0x8000)newWindow();else action(New);return true;case 'O':if(!busy&&!loading)openProject(pickFolder());return true;
+        case 'M':action(MemoryBtn);return true;case 'G':action(Agents);return true;case 'R':action(SyncBtn);return true;
         case 'K':action(Search);return true;case 'B':action(Toggle);return true;
         case 'J':action(Terminal);return true;case 'E':action(Explorer);return true;
         case 'I':action(Attach);return true;case 'S':exportChat();return true;

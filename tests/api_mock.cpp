@@ -126,7 +126,11 @@ int main() {
         return r;
     });
     assert(events.back()["text"]=="\n\nИсточники\nhttps://example.invalid/article");
-    chosenEffort.clear();withWeb=false;
+    chosenEffort.clear();withWeb=false;planTools=true;
+    auto grouped=makeBody("sample",history,false,{},cancel);
+    assert(grouped["tools"][0]["type"]=="namespace" && grouped["tools"][0]["tools"][0]["name"]=="read_file");
+    noTools=true;assert(makeBody("sample",history,false,{},cancel)["tools"].empty());
+    noTools=false;planTools=false;
     std::string s = ": keep-alive\r\nevent: response.output_text.delta\r\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Привет 🌐\"}\r\n\r\n"
         "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n";
     for (size_t step=1;step<=s.size();++step) {

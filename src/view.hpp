@@ -31,7 +31,9 @@ void palette(){
     subtle=dark?RGB(45,45,46):RGB(240,241,243);
     dim=dark?RGB(129,133,141):RGB(115,119,124);
 }
-enum Id{New=101,Folder,Engine,Auth,Help,Options,Chat,Changes,Journal,Attach,Model,Perm,Send,Sample1,Sample2,Sample3,Threads,Prompt,Transcript,File,Toggle,Search,Auto,Skills,Settings,Filter,Project,Terminal,Explorer,More,HideCards,Effort,Git,SignBanner,ToolsMenu,MinBtn,MaxBtn,CloseBtn,FileMenu,EditMenu,ViewMenu,WindowMenu,HelpMenu,Cmd,Notes,Feedback};
+enum Id{New=101,Folder,Engine,Auth,Help,Options,Chat,Changes,Journal,Attach,Model,Perm,Send,Sample1,Sample2,Sample3,Threads,Prompt,Transcript,File,Toggle,Search,Auto,Skills,Settings,Filter,Project,Terminal,Explorer,More,HideCards,Effort,Git,SignBanner,ToolsMenu,MinBtn,MaxBtn,CloseBtn,FileMenu,EditMenu,ViewMenu,WindowMenu,HelpMenu,Cmd,Notes,Agents,MemoryBtn,SyncBtn,Feedback};
+int teamMode=0;
+bool muteMemory=false,autoExchange=false;
 HWND ctl(int id){return GetDlgItem(win,id);}
 HWND editor{},feed{},list{};
 HFONT regular{},medium{},small{},strong{},heading{},mono{},bodyFont{};
@@ -94,6 +96,9 @@ void icon(HDC dc,int x,int y,int size,int kind,C color) {
     case New:line(11,4,4,4);line(4,4,4,20);line(4,20,20,20);line(20,20,20,13);line(10,11,18,3);line(18,3,21,6);line(21,6,13,14);line(13,14,9,15);line(9,15,10,11);break;
     case Toggle:g.DrawRectangle(&p,2,4,20,16);line(9,4,9,20);break;
     case Terminal:g.DrawRectangle(&p,2,3,20,18);line(6,8,10,12);line(10,12,6,16);line(13,16,18,16);break;
+    case Agents:g.DrawEllipse(&p,6,3,8,8);g.DrawArc(&p,2,14,16,14,180,180);g.DrawArc(&p,14,4,6,7,270,180);g.DrawArc(&p,11,14,11,14,280,80);break;
+    case MemoryBtn:g.DrawRectangle(&p,5,3,15,18);line(9,3,9,21);line(3,8,6,8);line(3,15,6,15);line(12,9,17,9);line(12,13,16,13);break;
+    case SyncBtn:g.DrawArc(&p,3,3,18,18,205,125);line(20,4,20,9);line(20,9,15,9);g.DrawArc(&p,3,3,18,18,25,125);line(4,20,4,15);line(4,15,9,15);break;
     case Auto:g.DrawEllipse(&p,2,2,20,20);line(12,6,12,12);line(12,12,16,14);break;
     case Skills:for(int u:{3,14})for(int v:{3,14})g.DrawEllipse(&p,u,v,7,7);break;
     case Settings:g.DrawEllipse(&p,4,4,16,16);g.DrawEllipse(&p,9,9,6,6);for(int i=0;i<8;i++){g.TranslateTransform(12.f,12.f);g.RotateTransform(45.f);g.TranslateTransform(-12.f,-12.f);line(12,1,12,4);}break;
@@ -152,7 +157,7 @@ void drawButton(DRAWITEMSTRUCT& item){
     bool down=item.itemState&ODS_SELECTED,disabled=item.itemState&ODS_DISABLED;
     bool hot=GetPropW(w,L"cd.hot")!=nullptr&&!disabled;
     bool titlebar=n>=MinBtn&&n<=HelpMenu;
-    bool sidebarButton=n==New||n==Settings||n==Folder||n==Search||n==Filter||n==Skills||n==Auto||n==Auth||n==Toggle;
+    bool sidebarButton=n==New||n==Settings||n==Folder||n==Search||n==Filter||n==Skills||n==Auto||n==Agents||n==MemoryBtn||n==SyncBtn||n==Auth||n==Toggle;
     bool input=n==Model||n==Effort||n==Cmd||n==Send||n==Attach;
     C bg=sidebarButton||titlebar?side:input?compose:white;
     fill(dc,r,bg);
@@ -162,9 +167,10 @@ void drawButton(DRAWITEMSTRUCT& item){
     wstring text=textOf(w);
     HFONT font=regular;UINT align=DT_LEFT;
     bool glyph=false,arrow=false,solo=false;
-    if(n==New||n==Folder||n==Search||n==Skills||n==Auto||n==Settings||n==Auth)glyph=true;
-    if(n==Settings||n==Auth||n==New||n==Folder||n==Search||n==Auto||n==Skills)font=regular;
+    if(n==New||n==Folder||n==Search||n==Skills||n==Auto||n==Agents||n==MemoryBtn||n==SyncBtn||n==Settings||n==Auth)glyph=true;
+    if(n==Settings||n==Auth||n==New||n==Folder||n==Search||n==Auto||n==Agents||n==MemoryBtn||n==SyncBtn||n==Skills)font=regular;
     if(n==Folder&&cwd.empty())color=muted;
+    if(n==Agents&&teamMode){color=blue;f=stroke=hover;}
     if(n==Perm||n==Engine||n==Git||n==Model||n==Effort){
         glyph=n!=Model&&n!=Effort;arrow=n!=Git;font=small;color=n==Perm&&writable?red:muted;
         if(hot)color=ink;
@@ -232,8 +238,8 @@ void paint(HDC real){
     fill(dc,r,side);rounded(dc,rect(S,34,W-S+12,H-20),11,white,white);
     if(!IsZoomed(win)){fill(dc,rect(0,0,W,1),edge);fill(dc,rect(0,H-1,W,1),edge);}
     if(sidebar){
-        label(dc,rect(17,188,S-85,30),archived?L"Архив":searchQuery.empty()?L"Проекты":L"Результаты",small,muted);
-        if(threadList.empty())label(dc,rect(41,261,S-48,24),archived?L"Архив пуст":searchQuery.empty()?L"Пока нет чатов":L"Ничего не найдено",small,dim);
+        label(dc,rect(17,284,S-85,30),archived?L"Архив":searchQuery.empty()?L"Проекты":L"Результаты",small,muted);
+        if(threadList.empty())label(dc,rect(41,357,S-48,24),archived?L"Архив пуст":searchQuery.empty()?L"Пока нет чатов":L"Ничего не найдено",small,dim);
     }
     label(dc,rect(S+19,40,max(50,W-S-286),33),caption(),medium,ink);
     if(emptyView()){
@@ -283,8 +289,9 @@ void layout(){
     position(MinBtn,W-138,1,46,31);position(MaxBtn,W-92,1,46,31);position(CloseBtn,W-46,1,46,31);
     position(New,8,42,S-16,32,sidebar);position(Search,8,75,S-16,32,sidebar);
     position(Auto,8,108,S-16,32,sidebar);position(Skills,8,141,S-16,32,sidebar);
-    position(Filter,S-41,188,30,30,sidebar);position(Folder,8,222,S-16,33,sidebar);
-    position(Threads,10,258,S-20,H-346,sidebar&&!threadList.empty());
+    position(Agents,8,174,S-16,32,sidebar);position(MemoryBtn,8,207,S-16,32,sidebar);position(SyncBtn,8,240,S-16,32,sidebar);
+    position(Filter,S-41,284,30,30,sidebar);position(Folder,8,318,S-16,33,sidebar);
+    position(Threads,10,354,S-20,H-442,sidebar&&!threadList.empty());
     position(Auth,8,H-82,S-16,36,sidebar);position(Settings,8,H-43,S-16,35,sidebar);
     position(Chat,W-252,41,31,31);position(Terminal,W-216,41,32,31);
     position(Explorer,W-179,41,33,31);position(Changes,W-141,41,32,31);
@@ -311,7 +318,7 @@ void layout(){
 void changeLabel(int n,const wstring& s){HWND w=ctl(n);if(w&&textOf(w)!=s)SetWindowTextW(w,s.c_str());if(w)InvalidateRect(w,nullptr,FALSE);}
 void update(){
     bool lock=busy||loading;
-    for(int n:{New,Folder,Engine,Auth,Threads,Attach,Model,Perm,File,Sample1,Sample2,Sample3,Auto,Skills,Search,Filter,Git,SignBanner,Project,Cmd,Effort,Notes})EnableWindow(ctl(n),!lock);
+    for(int n:{New,Folder,Engine,Auth,Threads,Attach,Model,Perm,File,Sample1,Sample2,Sample3,Auto,Skills,Agents,MemoryBtn,SyncBtn,Search,Filter,Git,SignBanner,Project,Cmd,Effort,Notes})EnableWindow(ctl(n),!lock);
     EnableWindow(ctl(Send),!loading&&!stopping);
     auto ix=find(models.begin(),models.end(),model)-models.begin();
     changeLabel(Model,plan&&profile.empty()?L"Модель":model.empty()?L"По умолчанию":plan&&size_t(ix)<modelNames.size()?clean(wide(modelNames[ix])):wide(model));
@@ -323,6 +330,9 @@ void update(){
     changeLabel(Folder,cwd.empty()?L"Открыть папку":basenameOf(cwd));
     changeLabel(Project,cwd.empty()?L"Выберите проект":basenameOf(cwd));
     changeLabel(Git,L"Git");
+    changeLabel(SyncBtn,autoExchange?L"Автообмен  ·  вкл.":L"Синхронизация");
+    changeLabel(Agents,teamMode==1?L"Агенты  ·  2":teamMode==2?L"Агенты  ·  3":teamMode==3?L"Агенты  ·  3 + итог":L"Агенты");
+    changeLabel(MemoryBtn,muteMemory?L"Память  ·  пауза":L"Память");
     for(int i=0;i<3;++i)changeLabel(Sample1+i,samples[page][i]);
     if(!images.empty())changeLabel(File,images.size()==1?basenameOf(wide(images[0])):to_wstring(images.size())+L" влож. · убрать все");
     for(int n:{Chat,Changes,Journal})InvalidateRect(ctl(n),nullptr,FALSE);

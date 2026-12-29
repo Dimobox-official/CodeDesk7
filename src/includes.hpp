@@ -6,5 +6,7 @@
 #include "server.hpp"
 #include "storage.hpp"
 #include "auth.hpp"
+#include "crew.hpp"
+#include "memory.hpp"
 #include "dialogs.hpp"
 #include "view.hpp"

@@ -1,6 +1,7 @@
 #pragma once
 namespace ui {
 void action(int n);
+void agentMenu();void memoryMenu();void syncMenu();void codexExtras(int);
 void help();
 void preview();
 void gitStatus();
@@ -15,6 +16,11 @@ bool showingTask=false;
 void scheduled(){
     if(due.empty()||busy||loading||quitting||showingTask||!IsWindowEnabled(win))return;
     showingTask=true;auto reminder=due.front();due.pop_front();
+    if(reminder.contains("target")){
+        startJob(reminder);showingTask=false;
+        if(!busy&&!due.empty())PostMessageW(win,CheckSchedule,0,0);
+        return;
+    }
     auto task=wide(str(reminder,"text")),folder=wide(str(reminder,"cwd"));
     wstring b=L"Открыть задачу как черновик нового чата? Текст не будет отправлен автоматически.";
     if(GetWindowTextLengthW(editor))b+=L"\nТекущий черновик будет заменён.";
@@ -95,7 +101,7 @@ void attachDocument(bool skill=false){
     }catch(...){info(L"Выберите доступный локальный файл UTF-8 до 64 КиБ без чувствительных данных.",MB_ICONWARNING);}
 }
 void searchThreads(){
-    Query q{L"Поиск чатов",L"Введите текст в заголовке чата. Оставьте поле пустым, чтобы показать все чаты текущего проекта.",searchQuery};
+    Query q{L"Поиск чатов",L"Введите фразу для поиска по сообщениям и названиям. В Codex поиск идёт по названиям. Оставьте поле пустым, чтобы показать все чаты текущего проекта.",searchQuery};
     if(query(q)){searchQuery=q.value;refreshList();}
 }
 void localMeta(const string& field,const json& value){
@@ -108,7 +114,7 @@ void localMeta(const string& field,const json& value){
 }
 void threadsMenu(int button){
     if(busy||loading)return;
-    vector<wstring> choices={L"Обновить список",searchQuery.empty()?L"Поиск по названию…":L"Сбросить поиск",L"Сохранить вкладку как Markdown…"};
+    vector<wstring> choices={L"Обновить список",searchQuery.empty()?L"Поиск по чатам…":L"Сбросить поиск",L"Сохранить вкладку как Markdown…"};
     if(!server)choices.push_back(archived?L"Показать активные чаты":L"Открыть архив");else choices.push_back(L"Проверить изменения в проекте…");
     if(!id.empty()){
         choices.push_back(L"");choices.push_back(L"Переименовать…");choices.push_back(L"Создать ветку чата");
@@ -148,7 +154,8 @@ void threadsMenu(int button){
     }
 }
 void inspectPlugins(){
-    int n=menu(Skills,{L"Добавить навык из SKILL.md…",L"Открыть папку навыков проекта",L"",L"Навыки Codex",L"Плагины Codex",L"Серверы MCP"},-1);
+    int n=menu(Skills,{L"Добавить навык из SKILL.md…",L"Открыть папку навыков проекта",L"",L"Навыки Codex",L"Плагины Codex",L"Серверы MCP",L"",L"Перезагрузить MCP…",L"Установить плагин…",L"Удалить плагин…",L"Вызвать инструмент MCP…"},-1);
+    if(n>=8){codexExtras(n);return;}
     if(n==1)attachDocument(true);
     if(n==2&&ensureFolder()){
         wstring path=cwd+L"\\.agents\\skills";
@@ -168,7 +175,7 @@ void gitMenu(){
     if(a==3)ShellExecuteW(win,L"open",cwd.c_str(),nullptr,nullptr,SW_SHOW);
 }
 bool slash(const string& text){
-    for(auto& x:vector<pair<string,int>>{{"/new",New},{"/help",Help},{"/diff",Changes},{"/agent",Engine},{"/model",Model},{"/git",Git},{"/skills",Skills},{"/tasks",Auto},{"/terminal",Terminal},{"/files",Explorer},{"/search",Search},{"/permissions",Perm},{"/settings",Settings}}){
+    for(auto& x:vector<pair<string,int>>{{"/agents",Agents},{"/memory",MemoryBtn},{"/memories",MemoryBtn},{"/sync",SyncBtn},{"/new",New},{"/help",Help},{"/diff",Changes},{"/agent",Engine},{"/model",Model},{"/git",Git},{"/skills",Skills},{"/tasks",Auto},{"/terminal",Terminal},{"/files",Explorer},{"/search",Search},{"/permissions",Perm},{"/settings",Settings}}){
         if(text==x.first){SetWindowTextW(editor,L"");action(x.second);return true;}
     }
     return false;
@@ -178,7 +185,7 @@ void promptMenu(){
     if(a==1)action(Attach);
     if(a==2)attachDocument();
     if(a==3)attachDocument(true);
-    if(a==4)info(L"/new     Новый чат\n/model     Модели\n/agent     Выбор движка\n/permissions     Разрешения\n/git     Репозиторий\n/skills     Навыки\n/tasks     Автоматизации\n/diff     Изменения\n/terminal     Терминал\n/files     Файлы\n/search     Поиск чатов\n/settings     Настройки\n/help     Справка");
+    if(a==4)info(L"/agents     Группа агентов\n/memory     Память\n/sync     Импорт и синхронизация\n/new     Новый чат\n/model     Модели\n/agent     Выбор движка\n/permissions     Разрешения\n/git     Репозиторий\n/skills     Навыки\n/tasks     Автоматизации\n/diff     Изменения\n/terminal     Терминал\n/files     Файлы\n/search     Поиск чатов\n/settings     Настройки\n/help     Справка");
     if(a==5)action(Folder);
     if(a==7){
         if(offline||server){info(L"Веб-поиск управляется сервером. Этот переключатель доступен для режима ChatGPT или OpenAI API.");return;}
@@ -232,10 +239,13 @@ void navigate(int n){
     if(n==Terminal||n==Explorer){if(ensureFolder())workspace::open(win,cwd,n==Terminal,dark);return;}
     if(busy||loading)return;
     switch(n){
+    case Agents:agentMenu();break;
+    case MemoryBtn:memoryMenu();break;
+    case SyncBtn:syncMenu();break;
     case Project:pickProject();break;
     case SignBanner:action(Auth);break;
     case Filter:case Notes:threadsMenu(n);break;
-    case Auto:automations::manage(win,cwd,dark);break;
+    case Auto:automations::manage(win,cwd,dark,scheduleTarget());break;
     case Skills:inspectPlugins();break;
     case Search:searchThreads();break;
     case More:page=(page+1)%3;update();break;

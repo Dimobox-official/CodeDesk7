@@ -6,7 +6,7 @@
 #include <cwchar>
 #include <stdexcept>
 
-// Local schedules only. A due prompt goes to the UI for review. This module
+// Timers emit drafts or explicitly opted-in, profile-bound text requests. This module
 // has no command runner, network client or access to model credentials.
 namespace automations {
 namespace detail {
@@ -162,9 +162,12 @@ inline void store(const json& records) {
     check(ok && storage::writeText(file(),string(reinterpret_cast<char*>(cipher.value.pbData),cipher.value.cbData)));
 }
 inline void post(const json& row) {
-    emitEvent({{"type","scheduled"},{"title",row.at("title")},{"cwd",row.at("cwd")},{"text",row.at("text")}});
+    json event={{"type","scheduled"},{"title",row.at("title")},{"cwd",row.at("cwd")},{"text",row.at("text")}};
+    if(row.contains("target")&&row.at("target").is_object()){event["target"]=row.at("target");event["schedule"]=row;}
+    emitEvent(std::move(event));
 }
-inline void process(Seconds time,Seconds began) {
+inline void process(Seconds time,Seconds began,json profile=nullptr,const wstring& project={}) {
+    if(profile.is_object())profile.erase("label");
     if (editing || GetFileAttributesW(file().c_str())==INVALID_FILE_ATTRIBUTES) return;
     json due=json::array();
     {
@@ -176,8 +179,10 @@ inline void process(Seconds time,Seconds began) {
         for (auto& row:records) {
             Seconds prior=row.at("next");
             if (!prior || prior>time) continue;
-            if (prior>=began) due.push_back(row);
+            if(row.contains("target")&&(row.at("target")!=profile||str(row,"cwd")!=u8(project)))continue;
+            bool send=prior>=began&&(!row.contains("target")||time-prior<=90);
             row["next"]=upcoming(row.at("period"),row.at("minute"),row.at("day"),time,prior);
+            if(send)due.push_back(row);
             changed=true;
         }
         if (changed) store(records);
@@ -186,7 +191,7 @@ inline void process(Seconds time,Seconds began) {
 }
 
 enum Control { List=4301,Add,Name,Project,SelectProject,Frequency,WeekDay,ClockLabel,Clock,Preview,Prompt,
-               Toggle,Remove,Run,Save,Headline,Note };
+               Toggle,Remove,Run,Save,Headline,Note,Mode };
 inline constexpr const wchar_t* periods[]={L"Ежедневно",L"Еженедельно",L"Интервал"};
 inline constexpr const wchar_t* days[]={L"Понедельник",L"Вторник",L"Среда",L"Четверг",L"Пятница",L"Суббота",L"Воскресенье"};
 inline wstring readText(HWND h) {
@@ -199,7 +204,8 @@ struct Panel {
     wstring project,current;
     json records=json::array(),draft=nullptr;
     int index=-1,scale=96,period=Daily,day=0;
-    bool dark=true,loading=false,dirty=false;
+    bool dark=true,loading=false,dirty=false,automatic=false;
+    json destination=nullptr;
     HFONT normal=nullptr,bold=nullptr,small=nullptr;
     HBRUSH background=nullptr,surface=nullptr;
     COLORREF bg{},panel{},fg{},dim{},accent{},highlight{},warning{};
@@ -270,12 +276,13 @@ struct Panel {
         button(WeekDay,L"",417,151,155,31);
         editBox(Clock,582,151,148,31,5);
         label(Preview,L"",254,190,476,23,small);
-        label(-1,L"Текст запроса",254,218,476,26,bold);
+        label(-1,L"Текст запроса",254,218,192,26,bold);
+        button(Mode,L"",453,216,277,29);
         editBox(Prompt,254,251,476,139,16000,true);
         button(Run,L"Запустить сейчас",254,403,166,34);
         button(Save,L"Сохранить",488,403,126,34);
         button(IDCANCEL,L"Закрыть",622,403,108,34);
-        label(Note,L"Пока приложение открыто, по расписанию создаётся черновик. Отправку подтверждаете вы.",18,446,712,28,small);
+        label(Note,L"",18,446,712,28,small);
         populate(records.empty()?-1:0);
         SetFocus(control(records.empty()?Name:List));
     }
@@ -313,11 +320,13 @@ struct Panel {
         else if(index>=0 && !records.at(index).at("enabled").get<bool>()) s=L"Расписание на паузе";
         else {
             Seconds due=index>=0 && !dirty?records.at(index).at("next").get<Seconds>():upcoming(period,min,day,now());
-            s=L"Следующий черновик   ·   "+when(due)+L"   ·   местное время";
+            s=L"Следующий запуск   ·   "+when(due)+L"   ·   местное время";
         }
         set(Preview,s);
     }
     void refresh() {
+        set(Mode,automatic?L"Отправлять по расписанию  ▾":L"Черновик с подтверждением  ▾");
+        set(Note,automatic?L"При открытом приложении отправляется только текст задачи. Инструменты и память отключены.":L"Когда придёт время, приложение предложит открыть черновик. Отправку подтверждаете вы.");
         set(Project,current.empty()?L"Без проекта":current);
         set(Frequency,wstring(periods[period])+L"  ▾");
         set(WeekDay,wstring(days[day])+L"  ▾");
@@ -333,7 +342,7 @@ struct Panel {
         for (const auto& row:records)
             SendMessageW(list,LB_ADDSTRING,0,(LPARAM)wide(str(row,"title")).c_str());
         SendMessageW(list,LB_SETCURSEL,index,0);
-        current=project;period=Daily;day=0;
+        current=project;period=Daily;day=0;automatic=index>=0&&records.at(index).contains("target");
         int min=9*60;
         bool enabled=true;
         if (index>=0) {
@@ -406,6 +415,15 @@ struct Panel {
         Seconds next=enable?upcoming(period,min,day,now()):0;
         json row={{"title",title},{"text",prompt},{"cwd",u8(current)},{"period",period},
                   {"minute",min},{"day",day},{"next",next},{"enabled",enable}};
+        if(automatic){
+            if(!destination.is_object()){warn(L"Сначала подключите профиль ChatGPT или локальную модель. Либо смените режим на черновик.");return;}
+            if(period==Interval&&min<15&&str(destination,"kind")=="plan"){warn(L"Для автоматической отправки в ChatGPT задайте интервал от 15 минут.");return;}
+            auto summary=L"Разрешить повторную отправку текста задачи без запроса при каждом запуске?\n\n"+wide(str(destination,"label"))+
+                L"\nМодель · "+wide(str(destination,"model"))+L"\n"+periods[period]+L" · "+get(Clock)+
+                L"\n\nЗапросы к ChatGPT расходуют лимит и могут использовать кредиты. Файлы, инструменты, вложения, память и другие чаты не передаются. Результат сохраняется в новом чате. Проверьте текст задачи перед включением.";
+            if(!ask(summary.c_str()))return;
+            row["target"]=destination;row["target"].erase("label");
+        }
         auto changes=records;
         int i=index;
         if(i<0){i=int(changes.size());changes.push_back(row);}else changes.at(i)=row;
@@ -424,6 +442,12 @@ struct Panel {
         if(id==IDCANCEL){if(discard())EndDialog(dialog,IDCANCEL);return;}
         if(id==Add){if(discard()){populate(-1);SetFocus(control(Name));}return;}
         if(id==SelectProject){chooseFolder();return;}
+        if(id==Mode){
+            const wchar_t* labels[]={L"Черновик с подтверждением",L"Отправлять автоматически без инструментов"};
+            int option=menu(Mode,labels,2,automatic?1:0);if(option<0)return;
+            if(option==1&&!destination.is_object()){warn(L"Подключите ChatGPT или выберите локальную модель и укажите её имя.");return;}
+            automatic=option==1;dirty=true;refresh();return;
+        }
         if(id==Frequency || id==WeekDay) {
             bool kind=id==Frequency;
             int choice=kind?menu(id,periods,3,period):menu(id,days,7,day);
@@ -438,10 +462,12 @@ struct Panel {
         if(id==Save || id==IDOK){save();return;}
         if(id==Run) {
             if(index<0 || dirty){warn(L"Сначала сохраните задачу.");return;}
+            if(automatic&&!records.at(index).at("enabled").get<bool>()){warn(L"Сначала возобновите задачу.");return;}
             draft=records.at(index);EndDialog(dialog,IDOK);return;
         }
         if(index<0)return;
         if(id==Toggle){
+            if(automatic&&!records.at(index).at("enabled").get<bool>()&&!ask(L"Возобновить автоматические запросы с сохранённым профилем и моделью? Может расходоваться лимит."))return;
             if(dirty){warn(L"Сохраните изменения перед переключением расписания.");return;}
             auto changes=records;
             auto& row=changes.at(index);
@@ -485,18 +511,26 @@ inline INT_PTR CALLBACK procedure(HWND dialog,UINT msg,WPARAM wp,LPARAM lp) {
     return FALSE;
 }
 } // namespace detail
-inline void tick() {
-    try {detail::process(detail::now(),detail::openedAt);}
+inline bool validJob(const json& task){
+    if(!task.contains("schedule"))return false;
+    try{
+        auto records=detail::load();
+        for(auto& row:records)if(row==task.at("schedule")&&row.at("enabled")==true)return true;
+    }catch(...){}
+    return false;
+}
+inline void tick(const json& target=nullptr,const std::wstring& cwd={}) {
+    try {detail::process(detail::now(),detail::openedAt,target,cwd);}
     catch(...) { /* Leave encrypted data intact. Retry on the next timer tick. */ }
 }
-inline void manage(HWND owner,const std::wstring& cwd,bool dark) {
+inline void manage(HWND owner,const std::wstring& cwd,bool dark,const json& target=nullptr) {
     using namespace detail;
     if(editing)return;
-    tick();
+    tick(target,cwd);
     editing=true;
     try {
         Panel panel;
-        panel.project=cwd;panel.dark=dark;panel.records=load();
+        panel.project=cwd;panel.dark=dark;panel.records=load();panel.destination=target;
         // Empty native dialog template. All controls are created in WM_INITDIALOG.
         alignas(DWORD) WORD buffer[32]{};
         auto layout=reinterpret_cast<DLGTEMPLATE*>(buffer);
@@ -510,6 +544,6 @@ inline void manage(HWND owner,const std::wstring& cwd,bool dark) {
                     L"Автоматизации",MB_OK|MB_ICONWARNING);
     }
     editing=false;
-    tick();
+    tick(target,cwd);
 }
 } // namespace automations

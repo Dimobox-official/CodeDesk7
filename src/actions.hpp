@@ -9,7 +9,7 @@ int menu(int owner,const vector<wstring>& names,int sel=-1){
     }
     RECT r{};GetWindowRect(ctl(owner),&r);
     bool rightAligned=owner==Options||owner==Notes;
-    bool top=rightAligned||owner==Folder||owner==Filter||owner==Skills||(owner>=FileMenu&&owner<=HelpMenu);
+    bool top=rightAligned||owner==Agents||owner==SyncBtn||owner==MemoryBtn||owner==Folder||owner==Filter||owner==Skills||(owner>=FileMenu&&owner<=HelpMenu);
     int a=TrackPopupMenu(m,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON|
         (top?TPM_TOPALIGN:TPM_BOTTOMALIGN)|(rightAligned?TPM_RIGHTALIGN:TPM_LEFTALIGN),
         rightAligned?r.right:r.left,top?r.bottom:r.top,0,win,nullptr);DestroyMenu(m);return a;
@@ -214,10 +214,11 @@ void attach(wstring path){
     update();SetFocus(editor);
 }
 void help(){
-    wstring s=L"CodeDesk 7    /    0.2.0    /    ";
+    wstring s=L"CodeDesk 7    /    0.3.0    /    ";
     s+=sizeof(void*)==8?L"x64":L"x86";
     s+=L"\nНезависимый клиент Win32 для Codex. Поддержка Windows 7 экспериментальная.\n\n"
-        L"Ctrl+B — панель, Ctrl+E — файлы, Ctrl+J — терминал, Ctrl+K — поиск. Нажмите + для списка команд. Расписание готовит черновики только при открытом приложении. Терминал выполняет команды с правами вашего пользователя.\n\n"
+        L"Ctrl+B — панель, Ctrl+E — файлы, Ctrl+J — терминал, Ctrl+K — поиск. Нажмите + для списка команд. Расписание работает только при открытом приложении. Терминал выполняет команды с правами вашего пользователя.\n\n"
+        L"Ctrl+M — память, Ctrl+G — агенты, Ctrl+R — синхронизация. Импортируйте только доверенные файлы. Содержимое чата и активные заметки могут передаваться модели.\n\n"
         L"Начало работы\nОткройте проект и выберите движок внизу слева. Для вопросов без файлов в режиме API можно пропустить выбор папки.\n\n"
         L"ChatGPT\nНажмите «Войти через браузер». Разрешите приложению использовать доступный тариф. При следующем запуске выберите сохранённый профиль. Отозвать разрешение можно в меню аккаунта.\n\n"
         L"OpenAI API\nНужен отдельный ключ и доступная вашему проекту модель. Оплата по тарифам API. Текст текущего чата передаётся при каждом запросе. История зашифрована через Windows DPAPI в %LOCALAPPDATA%\\CodexWin7\\Chats. Откройте ту же папку, чтобы увидеть её чаты. Вложения не сохраняются.\n\n"

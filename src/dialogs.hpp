@@ -91,15 +91,17 @@ wstring pickFile(const wchar_t* title,const wchar_t* filter,bool save=false){
 }
 }
 void emitEvent(json event) {
-    if(ui::quitting)return;
+    if(ui::quitting||crew::consume(event))return;
     auto p=new json(std::move(event));
     if(!PostMessageW(ui::win,ui::Signal,0,(LPARAM)p))delete p;
 }
 bool confirmAction(const std::string& title,const std::string& text){
     if(ui::quitting||text.find('\0')!=std::string::npos||title.find('\0')!=std::string::npos)return false;
     if(GetCurrentThreadId()==ui::uiThread)return ui::review(wide(title),wide(text));
+    std::unique_lock<std::mutex> serial(crew::approval);
+    if(ui::quitting)return false;
     auto req=std::make_shared<ui::Request>();if(!req->event)return false;
-    req->title=wide(title);req->body=wide(text);
+    req->title=wide((crew::destination?crew::destination->name+" · ":"")+title);req->body=wide(text);
     auto p=new std::shared_ptr<ui::Request>(req);
     if(!PostMessageW(ui::win,ui::Ask,0,(LPARAM)p)){delete p;return false;}
     while(!ui::quitting){

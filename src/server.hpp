@@ -439,6 +439,7 @@ struct Connection {
                 if (count++>=maxItems && !local) continue;
                 if (installed>maxItems && local) continue;
                 auto label=inventoryName(plugin)+" · "+inventoryName(group);
+                auto pid=str(plugin,"id");if(local&&!pid.empty()&&pid.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-@")==std::string::npos)label+=" · "+pid.substr(0,160);
                 if (local) lines+="\n"+label+(field(plugin,"enabled")==true?" · включён":" · отключён");
                 else more+="\n"+label;
             }
@@ -448,6 +449,10 @@ struct Connection {
             for (auto& server:data) {
                 if (count++>=maxItems) break;
                 lines+="\n"+inventoryName(server)+" · "+mcpStatus(server);
+                const auto& toolList=field(server,"tools");int listed=0;
+                if(toolList.is_object())for(auto it=toolList.begin();it!=toolList.end()&&listed<60;++it){
+                    auto name=it.key();if(name.size()<=100&&name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.")==std::string::npos){lines+="\n  • "+name;listed++;}
+                }
             }
             auto next=str(r,"nextCursor");
             if (!next.empty() && next!=str(state,"cursor") && !data.empty() && count<maxItems) {
@@ -594,6 +599,13 @@ struct Connection {
             else request("account/logout",nullptr);
         } else if (op=="send" || op=="resume" || op=="review" || op=="fork") begin(std::move(a));
         else if (op=="inventory") inventoryRequest(std::move(a));
+        else if (op=="control") {
+            auto method=str(a,"method");
+            if (method=="thread/memory/read"||method=="thread/memoryMode/set"||method=="memory/status"||
+                method=="plugin/install"||method=="plugin/uninstall"||method=="mcpServer/tool/call"||method=="config/mcpServer/reload"){
+                json params=a.at("params");request(method,std::move(params),{{"op","control"},{"kind",method}});
+            }
+        }
         else if (op=="rename" || op=="archive") modifyThread(std::move(a));
         else if (op=="cancel") {
             if (busy) interrupt();
@@ -609,6 +621,25 @@ struct Connection {
         waiting.erase(it);
         auto& method = pending.method;
         auto& r = field(msg,"result");
+        if (str(pending.context,"op")=="control"){
+            std::string message;
+            if(!field(msg,"error").is_null())message="Сервер отклонил запрос. Проверьте конфигурацию, права и версию Codex.";
+            else if(method=="thread/memory/read") {
+                message=str(r,"summary");if(message.empty())message="Сводка недоступна. Возможно, память выключена или ещё не сформирована.";
+            }else if(method=="memory/status"){
+                message=field(r,"v2Ready")==true?"Память Codex v2 готова.":"Память Codex v2 пока не готова.";
+                if(field(r,"v2ConsolidatedThreads").is_number_unsigned())message+="\nОбработано чатов · "+r.at("v2ConsolidatedThreads").dump();
+            }else if(method=="thread/memoryMode/set")message="Выбор режима памяти сохранён сервером.";
+            else if(method=="plugin/install")message=field(r,"appsNeedingAuth").empty()?"Плагин установлен.":"Плагин установлен. Потребуется дополнительный вход через Codex.";
+            else if(method=="plugin/uninstall")message="Плагин удалён.";
+            else if(method=="config/mcpServer/reload")message="Сервер принял запрос на обновление конфигурации MCP.";
+            else if(method=="mcpServer/tool/call"){
+                message=field(r,"isError")==true?"Ошибка MCP":"Ответ MCP";
+                for(auto& part:field(r,"content")){if(str(part,"type")=="text")message+="\n"+str(part,"text");if(message.size()>100000)break;}
+                if(!field(r,"structuredContent").is_null()&&message.size()<100000)message+="\n"+r.at("structuredContent").dump(2);
+            }
+            inventoryResult(method,method+"\n\n"+message.substr(0,100000));return;
+        }
         if (str(pending.context,"op")=="inventory") {
             if (!field(msg,"error").is_null())
                 inventoryResult(str(pending.context,"kind"),"Не удалось получить список. Проверьте подключение и версию сервера Codex.");
@@ -832,7 +863,7 @@ struct Connection {
         else notification(data);
     }
     void pump() {
-        request("initialize",{{"clientInfo",{{"name","win7_native_client"},{"version","0.2.0"}}}});
+        request("initialize",{{"clientInfo",{{"name","win7_native_client"},{"version","0.3.0"}}},{"capabilities",{{"experimentalApi",true}}}});
         while (!closing) {
             {
                 std::unique_lock<std::mutex> lock(guard);
@@ -850,6 +881,7 @@ struct Connection {
             for (auto it=waiting.begin();it!=waiting.end();) {
                 if (it->second.due>now) {++it; continue;}
                 auto m = it->second.method;
+                if (str(it->second.context,"op")=="control") {inventoryResult(m,"Сервер не подтвердил операцию. Проверьте её состояние перед повтором.");it=waiting.erase(it);continue;}
                 if (str(it->second.context,"op")=="inventory") {
                     inventoryResult(str(it->second.context,"kind"),"Истекло время ожидания списка.");
                     it=waiting.erase(it);
@@ -950,6 +982,7 @@ inline void archiveThread(const std::string& id) {
 inline void forkThread(const std::string& id,const std::string& cwd,bool allowWrite) {
     detail::push({{"op","fork"},{"id",id},{"cwd",cwd},{"write",allowWrite}});
 }
+inline void control(const std::string& method,json params){detail::push({{"op","control"},{"method",method},{"params",std::move(params)}});}
 inline void inventory(const std::string& kind,const std::string& cwd) {
     detail::push({{"op","inventory"},{"kind",kind},{"cwd",cwd}});
 }

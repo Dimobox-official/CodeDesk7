@@ -79,7 +79,7 @@ void refreshFeed(){
     layout();InvalidateRect(feed,nullptr,TRUE);
 }
 void rows(json rows){
-    if(!searchQuery.empty()){
+    if(server&&!searchQuery.empty()){
         json filtered=json::array();
         for(auto& row:rows)if(StrStrIW(wide(str(row,"title")).c_str(),searchQuery.c_str()))filtered.push_back(row);
         rows=std::move(filtered);
@@ -97,11 +97,14 @@ void rows(json rows){
 }
 void refreshList(){
     if(plan&&profile.empty())rows(json::array());
-    else if(!server)rows(storage::list(u8(cwd),archived));
+    else if(!server)rows(searchQuery.empty()?storage::list(u8(cwd),archived):deskMemory::searchChats(cwd,searchQuery,archived));
     else if(ready&&!cwd.empty())srv::listThreads(u8(cwd));
     else rows(json::array());
 }
+void checkBinding();
 void newChat(){
+    checkBinding();
+    muteMemory=false;teamMode=0;
     id.clear();delta.clear();items=json::array();logbook.clear();diff.clear();images.clear();
     active=Chat;answering=false;SendMessageW(list,LB_SETCURSEL,-1,0);SetWindowTextW(editor,L"");
     hint(normalStatus());refreshFeed();update();SetFocus(editor);
@@ -281,7 +284,11 @@ void submit(){
         for(auto& path:images)confirm+=L"\n"+wide(path);
         if(!review(L"Отправить изображения?",confirm,L"Отправить",L"Отмена"))return;
     }
+    const int mode=server?0:teamMode;
+    if(mode&&!review(L"Запустить группу агентов?",L"Будут отправлены история этого чата, активные заметки и вложения. Агенты работают параллельно только на чтение. Число отдельных заданий с учётом итогового отчёта — "+to_wstring(mode+1)+L". Расход лимита и оплата зависят от движка и числа шагов.\n\n"+normalStatus(),L"Запустить",L"Отмена"))return;
+    auto memory=server||muteMemory?string{}:deskMemory::context(cwd);
     if(!server&&id.empty())id=storage::uid();
+    teamMode=0;
     if(!server&&worker.joinable())worker.join();
     active=Chat;busy=true;cancelled=false;stopping=false;delta.clear();
     items.push_back({{"role","user"},{"text",text}});
@@ -291,15 +298,11 @@ void submit(){
     if(server)srv::send(u8(cwd),model,text,id,writable,attached);
     else {
         try{
-            worker=thread([k=key,dir=u8(cwd),m=model,chat=items,allow=writable,attached=std::move(attached),local=offline,port=localPort,who=profile,level=effort,web=webSearch]()mutable{
-                api::detail::chosenEffort=effortName[level];api::detail::withWeb=web;
-                localtools::impl::localMode=local;
-                if(local)loopback::run(port,dir,m,chat,allow,attached,cancelled);
-                else if(!who.empty())signIn::guarded([&]{
-                    auto token=signIn::access(who,cancelled);
-                    api::run(token,dir,m,chat,allow,attached,cancelled);SecureZeroMemory(token.data(),token.size());
-                });
-                else api::run(k,dir,m,chat,allow,attached,cancelled);
+            worker=thread([k=key,dir=u8(cwd),m=model,chat=items,allow=writable,attached=std::move(attached),local=offline,port=localPort,who=profile,level=effort,web=webSearch,mode,memory=std::move(memory)]()mutable{
+                auto run=[&](const string& token){crew::run(mode,token,dir,m,chat,allow,attached,cancelled,local,port,!who.empty(),effortName[level],web,memory);};
+                if(!who.empty())signIn::guarded([&]{
+                    auto token=signIn::access(who,cancelled);run(token);SecureZeroMemory(token.data(),token.size());
+                });else run(k);
                 SecureZeroMemory(k.data(),k.size());
             });
         }catch(...){stopped("Не удалось создать поток запроса.");}

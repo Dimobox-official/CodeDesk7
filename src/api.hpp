@@ -10,7 +10,7 @@
 namespace api {
 namespace detail {
 inline thread_local std::string chosenEffort;
-inline thread_local bool withWeb=false;
+inline thread_local bool withWeb=false,planTools=false,noTools=false;
 
 // Only these deliberately composed errors may reach the UI. Never display raw
 // HTTP error bodies, response headers, tool arguments or parser exceptions.
@@ -118,6 +118,11 @@ inline json makeBody(const std::string& model, const json& history, bool writabl
     json body = {{"model", model.empty() ? "gpt-6.2-sol" : model}, {"store", false},
                  {"stream", true}, {"instructions", instructions}, {"input", json::array()},
                  {"tools", localtools::definitions(writable)}};
+    if(noTools)body["tools"]=json::array();
+    else if(planTools){
+        auto project=std::move(body["tools"]);
+        body["tools"]=json::array({{{"type","namespace"},{"name","project"},{"description","Project functions with explicit user approval."},{"tools",std::move(project)}}});
+    }
     if(!chosenEffort.empty()) body["reasoning"]={{"effort",chosenEffort}};
     if(withWeb) body["tools"].push_back({{"type","web_search"}});
     body["include"]=json::array({"reasoning.encrypted_content"});
@@ -346,8 +351,11 @@ template<typename Transport>
 inline void dialog(const std::string& cwd, json body, bool writable, std::atomic_bool& cancelled,
                    Transport transport) {
     std::set<std::string> permitted, used;
-    for (auto& def : body["tools"])
+    for (auto& def : body["tools"]) {
         if (str(def, "type") == "function") permitted.insert(str(def, "name"));
+        if (str(def,"type")=="namespace"&&str(def,"name")=="project")
+            for(auto& child:def["tools"])if(str(child,"type")=="function")permitted.insert(str(child,"name"));
+    }
     // Reserve the final round for a summary. Never retry a failed HTTP POST.
     constexpr unsigned maxRounds = 24;
     for (unsigned round = 1; round <= maxRounds; ++round) {
@@ -395,7 +403,7 @@ inline void dialog(const std::string& cwd, json body, bool writable, std::atomic
             const auto name = str(*item, "name");
             auto args = json::parse(str(*item, "arguments"), nullptr, false);
             std::string result;
-            if (!permitted.count(name) || !args.is_object())
+            if (str(*item,"namespace","project")!="project" || !permitted.count(name) || !args.is_object())
                 result = "Инструмент недоступен или аргументы некорректны.";
             else {
                 event("status", "Локальный инструмент · " + name);

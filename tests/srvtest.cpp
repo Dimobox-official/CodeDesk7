@@ -14,6 +14,11 @@ void emitEvent(json e) {
  if (t=="status" && str(e,"text")=="Вход выполнен.") signals|=8192;
  if (t=="status" && str(e,"text").find("Не удалось проверить адрес")!=string::npos) signals|=16384;
  if (t=="inventory"){
+    if(str(e,"kind")=="thread/memory/read"&&str(e,"text").find("sample summary")!=string::npos)signals|=4194304;
+    if(str(e,"kind")=="memory/status"&&str(e,"text").find("33")!=string::npos)signals|=8388608;
+    if(str(e,"kind")=="mcpServer/tool/call"&&str(e,"text").find("test fixture")!=string::npos)signals|=16777216;
+    if(str(e,"kind")=="thread/memoryMode/set"&&str(e,"text").find("сохранён")!=string::npos)signals|=33554432;
+    if(str(e,"kind")=="plugin/install"&&str(e,"text").find("установлен")!=string::npos)signals|=67108864;
     string kind=str(e,"kind"), text=str(e,"text");
     if(kind=="skills" && text.find("edit-tools")!=string::npos && text.find("проект")!=string::npos)signals|=32768;
     if(kind=="plugins" && text.find("Installed")!=string::npos && text.find("Remote")!=string::npos)signals|=65536;
@@ -82,6 +87,11 @@ int mock() {
       reply(json::object());
       notify("account/updated",{{"authMode",nullptr}});
     }
+    if(m=="thread/memory/read"&&msg["params"]["threadId"]=="tid")reply({{"summary","sample summary"}});
+    if(m=="memory/status")reply({{"v2Ready",true},{"v2ConsolidatedThreads",33}});
+    if(m=="thread/memoryMode/set"&&msg["params"]["mode"]=="disabled")reply(json::object());
+    if(m=="mcpServer/tool/call"&&msg["params"]["tool"]=="demo")reply(json::parse(R"({"content":[{"type":"text","text":"test fixture"}]})"));
+    if(m=="plugin/install"&&msg["params"]["pluginName"]=="sample")reply({{"appsNeedingAuth",json::array()}});
     if(m=="skills/list"){
       if(!msg["params"]["cwds"].is_array())return 10;
       reply(json::parse(R"({"data":[{"skills":[{"name":"edit-tools","description":"FAKE_SENSITIVE","scope":"repo","enabled":true,"path":"FAKE_SENSITIVE"}],"errors":[{"message":"FAKE_SENSITIVE"}]}]})"));
@@ -166,6 +176,13 @@ int wmain(int argc, wchar_t** argv){
     if(ok){srv::resume("tid",u8(cwd),false);ok=check(128);}
     if(ok){signals&=~16; srv::send(u8(cwd),"","more","tid",false,{});ok=check(16)&&confirms==1;}
     if(ok){signals&=~16; srv::send(u8(cwd),"","cancel","tid",false,{}); Sleep(150); srv::cancel();ok=check(16);}
+    if(ok){
+        srv::control("thread/memory/read",{{"threadId","tid"}});srv::control("memory/status",json::object());
+        srv::control("thread/memoryMode/set",{{"threadId","tid"},{"mode","disabled"}});
+        srv::control("mcpServer/tool/call",{{"threadId","tid"},{"server","alpha"},{"tool","demo"}});
+        srv::control("plugin/install",{{"pluginName","sample"},{"remoteMarketplaceName","mock"}});
+        ok=check(4194304|8388608|16777216|33554432|67108864);
+    }
     if(ok){for(auto kind:{"skills","plugins","mcp"})srv::inventory(kind,u8(cwd));ok=check(32768|65536|131072);}
     if(ok){signals&=~16;srv::review("tid",u8(cwd));ok=check(16|2097152);}
     if(ok){srv::forkThread("tid",u8(cwd),false);ok=check(262144);}

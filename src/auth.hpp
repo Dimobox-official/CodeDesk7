@@ -81,7 +81,7 @@ inline json fetch(Endpoint ep, const string& data,atomic_bool& stop){
     bool catalog=ep==Endpoint::Models,post=ep==Endpoint::Token||ep==Endpoint::Revoke;
     const auto target=ep==Endpoint::Token?L"/api/accounts/oauth/token":ep==Endpoint::Keys?L"/.well-known/jwks.json":
         ep==Endpoint::Revoke?L"/api/accounts/oauth/revoke":L"/v1/models";
-    HttpHandle session(WinHttpOpen(L"CodeDesk7/0.2.0",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0));
+    HttpHandle session(WinHttpOpen(L"CodeDesk7/0.3.0",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0));
     DWORD tls=WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
     need(WinHttpSetOption(session.h,WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls))&&
         WinHttpSetTimeouts(session.h,7000,10000,15000,17000),"Для входа нужен WinHTTP с поддержкой TLS 1.2.");

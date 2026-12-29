@@ -22,7 +22,7 @@ bool capture(const wstring& tag){
 }
 int runTests(){
     int code=0;
-    if(!capture(L"start"))code=20;
+    if(!capture(L"start")||!ctl(Agents)||!ctl(MemoryBtn)||!ctl(SyncBtn))code=20;
     theme();if(dark||!capture(L"light"))code=36;theme();
     action(Toggle);if(S!=0)code=37;action(Toggle);
     SetWindowTextW(editor,L"/diff");submit();if(active!=Changes)code=38;action(Chat);
@@ -54,6 +54,7 @@ int runTests(){
     if(threadList.size()!=1)code=23;
     chooseThread(first);if(items.size()!=2||textOf(feed).find(L"Привет")==wstring::npos)code=24;
     localMeta("title","Мой чат");if(caption()!=L"Мой чат")code=39;
+    searchQuery=L"PowerShell";refreshList();if(threadList.size()!=1)code=42;
     searchQuery=L"Другое";refreshList();if(!threadList.empty())code=40;searchQuery.clear();
     localMeta("archived",true);if(!threadList.empty()||storage::list(u8(cwd),true).size()!=1)code=41;
     archived=true;chooseThread(first);localMeta("archived",false);archived=false;chooseThread(first);
@@ -84,6 +85,33 @@ int runTests(){
         }
         if(busy||items.size()!=2||str(items.back(),"text")!="Тест пройден")code=30;
         DeleteFileW(storage::file(id).c_str());
+        auto pump=[](){
+            auto end=GetTickCount64()+12000;
+            while(busy&&GetTickCount64()<end){
+                MSG x{};while(PeekMessageW(&x,nullptr,0,0,PM_REMOVE)){TranslateMessage(&x);DispatchMessageW(&x);}Sleep(4);
+            }return !busy;
+        };
+        if(code)return code;
+        newChat();cwd=exeDir();id=storage::uid();items=json::array({{{"role","user"},{"text","Группа агентов"}}});
+        auto encoded=crew::prepared(items,"memory-fixture");if(encoded==items||str(items[0],"text")!="Группа агентов")return 43;
+        busy=true;cancelled=false;
+        worker=thread([m=model,p=localPort,h=items,d=u8(cwd)]{crew::run(3,"",d,m,h,true,{},cancelled,true,p,false,"",false,"memory-fixture");});
+        if(!pump()||items.size()!=2||str(items[1],"text").find("Итог готов")==string::npos||items.dump().find("memory-fixture")!=string::npos)return 44;
+        auto prior=items;auto original=id;
+        SetWindowTextW(editor,L"Черновик");
+        auto target=scheduleTarget();target.erase("label");
+        json job={{"target",target},{"cwd",u8(cwd)},{"title","Проверка таймера"},{"text","Задача по расписанию"}};
+        json row=job;row["enabled"]=true;row["period"]=int(automations::detail::Interval);row["minute"]=20;row["day"]=0;
+        row["next"]=automations::detail::now()+1200;job["schedule"]=row;
+        startJob(job);if(busy)return 48;
+        automations::detail::store(json::array({row}));
+        job["target"]["port"]=0;startJob(job);if(busy)return 45;
+        job["target"]=target;due.push_back(job);scheduled();
+        DeleteFileW(automations::detail::file().c_str());
+        if(!pump()||timedTask||id!=original||prior!=items||textOf(editor)!=L"Черновик"||threadList.size()!=2)return 46;
+        for(auto& row:threadList){auto disk=storage::read(str(row,"id"));
+            if(str(row,"id")!=original&&str(disk["items"][1],"text")!="Ответ на задачу")return 47;
+            DeleteFileW(storage::file(str(row,"id")).c_str());}
     }
     RemoveDirectoryW(storage::scratch.c_str());
     return code;
