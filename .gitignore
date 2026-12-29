@@ -1,0 +1,13 @@
+/dist/
+/tools/
+/tests/build-*/
+*.o
+*.exe
+*.chat
+*.bak
+*.tmp
+*.lock
+*.dat
+*.ini
+*.pdb
+.env
